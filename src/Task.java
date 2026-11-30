@@ -1,4 +1,3 @@
-package com.ece354.projectmanager.model;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
