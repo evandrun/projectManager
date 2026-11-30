@@ -1,43 +1,61 @@
 package com.ece354.projectmanager.service;
 
-import com.ece354.projectmanager.model.Manager;
-import com.ece354.projectmanager.model.Project;
-import com.ece354.projectmanager.model.Task;
-import com.ece354.projectmanager.model.TaskStatus;
+import com.ece354.projectmanager.model.*;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import tools.jackson.databind.json.JsonMapper;
 
-import java.util.List;
+import java.io.IOException;
+import java.nio.file.*;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
 
-// Holds the app's data in memory and loads demo data when the app starts.
-// There is no database: restarting the app resets everything to this demo data.
 @Service
 public class ProjectService {
+    private static final DateTimeFormatter MODEL_DATE = DateTimeFormatter.ofPattern("MM-dd-uuuu");
+    private final Manager manager = new Manager("Ethan_mgr", "");
+    private final Map<String, TeamMember> members = new LinkedHashMap<>();
+    private final Path dataFile;
+    private final JsonMapper json = JsonMapper.builder().build();
 
-    private final Manager manager;
-
-    public ProjectService() {
-        manager = new Manager("Ethan_mgr", "Password06");
-        loadDemoData();
+    public ProjectService(
+            @Value("${projectmanager.data-file:projectmanager-data/workspace.json}") String file,
+            @Value("${projectmanager.members:Diego,Alex}") String memberNames) throws IOException {
+        dataFile = Path.of(file).toAbsolutePath();
+        for (String name : memberNames.split(",")) {
+            String username = name.strip();
+            if (username.isEmpty() || username.equals(manager.getUsername()) || members.containsKey(username)) {
+                throw new IllegalArgumentException("Team member usernames must be unique and nonempty.");
+            }
+            members.put(username, new TeamMember(username, ""));
+        }
+        if (Files.exists(dataFile)) {
+            restore(json.readValue(Files.readAllBytes(dataFile), Workspace.class));
+        } else {
+            loadDemoData();
+            save();
+        }
     }
 
     private void loadDemoData() {
+        TeamMember first = members.values().iterator().next();
+        TeamMember second = members.values().stream().skip(1).findFirst().orElse(first);
         Project fair = manager.createProject("Spring Fair",
                 "Plan the booths, volunteers, and food for the spring campus fair.",
                 "04-01-2027", "04-17-2027");
-        Task venue = new Task(1, "Book the venue");
-        venue.updateStatus(TaskStatus.COMPLETED);
-        fair.getTasks().add(venue);
-        fair.getTasks().add(new Task(2, "Order food and drinks"));
+        Task venue = manager.assignTaskToProject(fair, "Book the venue", "04-05-2027", List.of(first));
+        first.updateTask(venue, TaskStatus.COMPLETED);
+        manager.assignTaskToProject(fair, "Order food and drinks", "04-12-2027", List.of(second));
 
         Project website = manager.createProject("Website Redesign",
-                "Rebuild the company website with the new branding.",
-                "11-01-2026", "12-15-2026");
-        Task about = new Task(1, "Write content for the About page");
-        about.updateStatus(TaskStatus.COMPLETED);
-        website.getTasks().add(about);
-        Task homepage = new Task(2, "Build the new homepage from the approved mockup");
-        homepage.updateStatus(TaskStatus.IN_PROGRESS);
-        website.getTasks().add(homepage);
+                "Rebuild the company website with the new branding.", "11-01-2026", "12-15-2026");
+        Task about = manager.assignTaskToProject(website, "Write content for the About page",
+                "11-22-2026", List.of(second));
+        second.updateTask(about, TaskStatus.COMPLETED);
+        Task homepage = manager.assignTaskToProject(website, "Build the new homepage from the approved mockup",
+                "12-10-2026", List.of(first));
+        first.updateTask(homepage, TaskStatus.IN_PROGRESS);
     }
 
     public Manager getManager() {
@@ -46,5 +64,77 @@ public class ProjectService {
 
     public List<Project> getProjects() {
         return manager.getProjects();
+    }
+
+    public Map<String, TeamMember> getMembers() {
+        return Collections.unmodifiableMap(members);
+    }
+
+    public record SavedTask(String description, String dueDate, List<String> assignees,
+                            String status, String completedBy) {}
+    public record SavedProject(String name, String description, String startDate, String dueDate,
+                               List<SavedTask> tasks) {}
+    public record Workspace(List<SavedProject> projects) {}
+
+    public Workspace snapshot() {
+        return new Workspace(getProjects().stream().map(project -> new SavedProject(
+                project.getName(), project.getDescription(), project.getStartDate(), project.getDueDate(),
+                project.getTasks().stream().map(task -> new SavedTask(
+                        task.getDescription(), task.getDueDate(),
+                        task.getAssignees().stream().map(User::getUsername).toList(), task.getStatus(),
+                        task.getCompletedBy() == null ? null : task.getCompletedBy().getUsername()
+                )).toList())).toList());
+    }
+
+    public void restore(Workspace workspace) {
+        manager.getProjects().clear();
+        manager.getAlerts().clear();
+        for (TeamMember member : members.values()) {
+            member.getAssignedTasks().clear();
+            member.getAlerts().clear();
+        }
+        for (SavedProject saved : workspace.projects()) {
+            Project project = manager.createProject(saved.name(), saved.description(), saved.startDate(), saved.dueDate());
+            for (SavedTask task : saved.tasks()) {
+                List<TeamMember> assignees = task.assignees().stream().map(members::get)
+                        .filter(Objects::nonNull).toList();
+                String dueDate = "N/A".equals(task.dueDate()) ? null : task.dueDate();
+                Task restored = manager.assignTaskToProject(project, task.description(), dueDate, assignees);
+                TeamMember completer = members.get(task.completedBy());
+                if (completer == null) {
+                    restored.updateStatus(task.status());
+                } else {
+                    restored.updateStatus(task.status(), completer);
+                }
+            }
+        }
+    }
+
+    public void save() throws IOException {
+        writeAtomically(dataFile, json.writeValueAsBytes(snapshot()));
+    }
+
+    public void backup() throws IOException {
+        Path backup = dataFile.resolveSibling("backup-" + LocalDate.now() + "-" + dataFile.getFileName());
+        writeAtomically(backup, Files.readAllBytes(dataFile));
+    }
+
+    private void writeAtomically(Path destination, byte[] content) throws IOException {
+        Files.createDirectories(destination.getParent());
+        Path pending = Files.createTempFile(destination.getParent(), "workspace-", ".tmp");
+        try {
+            Files.write(pending, content);
+            Files.move(pending, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(pending);
+        }
+    }
+
+    public static String modelDate(LocalDate date) {
+        return date.format(MODEL_DATE);
+    }
+
+    public static LocalDate calendarDate(String date) {
+        return "N/A".equals(date) ? null : LocalDate.parse(date, MODEL_DATE);
     }
 }

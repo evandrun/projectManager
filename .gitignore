@@ -28,3 +28,5 @@ replay_pid*
 .DS_Store
 desktop.ini
 Thumbs.db
+# Local workspace data and backups
+/projectmanager-data/

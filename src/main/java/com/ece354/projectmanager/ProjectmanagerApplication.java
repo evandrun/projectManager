@@ -14,9 +14,13 @@ public class ProjectmanagerApplication {
 
     // Prints a clickable link once the server is ready
     @EventListener(ApplicationReadyEvent.class)
-    public void printLink() {
+    public void printLink(ApplicationReadyEvent event) {
+        String port = event.getApplicationContext().getEnvironment().getProperty("local.server.port");
+        if (port == null) {
+            return;
+        }
         System.out.println();
-        System.out.println("  Project Manager is running: http://localhost:8080");
+        System.out.println("  Project Manager is running: http://127.0.0.1:" + port);
         System.out.println();
     }
 }
