@@ -4,16 +4,18 @@ import java.util.List;
 
 public class User {
     protected String username;
-    protected String password;
+    protected String passwordHash; // Store the hashed password instead of plain text
+    protected String salt;  // Store the salt for this user
     protected List<Alert> alerts;
 
     public User(String username, String password) {
         this.username = username;
-        this.password = password;
+        this.salt = SecureLogin.generateSalt();
+        this.passwordHash = SecureLogin.hashPassword(password, this.salt);
         this.alerts = new ArrayList<>();
     }
     public boolean login(String username, String password) {
-        return this.username.equals(username) && this.password.equals(password);
+        return this.username.equals(username) && SecureLogin.hashPassword(password, this.salt).equals(this.passwordHash);
     }
 
     public String getUsername() { return username;}
