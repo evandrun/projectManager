@@ -153,6 +153,12 @@ public class Project {
         return getDueDate();
     }
 
+    public void updateDetails(String name, String description, String startDate) {
+        this.name = name;
+        this.description = description;
+        this.startDate = startDate;
+    }
+
     public int getProjectId() {
         return projectId;
     }
