@@ -12,15 +12,9 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
-import javax.crypto.SecretKeyFactory;
-import javax.crypto.spec.PBEKeySpec;
 import java.io.IOException;
-import java.security.GeneralSecurityException;
-import java.security.MessageDigest;
-import java.security.SecureRandom;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.temporal.ChronoUnit;
 import java.util.*;
 
 import static com.ece354.projectmanager.service.ProjectService.calendarDate;
@@ -34,17 +28,19 @@ public class WorkspaceController {
     private static final List<String> STATUSES = List.of(
             TaskStatus.NOT_STARTED, TaskStatus.IN_PROGRESS, TaskStatus.COMPLETED);
     private final ProjectService service;
-    private final Map<String, Account> accounts = new HashMap<>();
+    private final Map<String, User> accounts = new HashMap<>();
 
     public WorkspaceController(ProjectService service,
             @Value("${projectmanager.manager-password:ManagerDemo26!}") String managerPassword,
             @Value("${projectmanager.member-password:MemberDemo26!}") String memberPassword) {
         this.service = service;
         User manager = service.getManager();
-        accounts.put(manager.getUsername(), new Account(manager, managerPassword));
+        manager.setPassword(managerPassword);
+        accounts.put(manager.getUsername(), manager);
         service.getMembers().forEach((name, member) -> {
             String password = System.getenv("PROJECTMANAGER_PASSWORD_" + name);
-            accounts.put(name, new Account(member, password == null ? memberPassword : password));
+            member.setPassword(password == null ? memberPassword : password);
+            accounts.put(name, member);
         });
     }
 
@@ -67,28 +63,26 @@ public class WorkspaceController {
     @PostMapping(value = "/session", headers = "X-Workspace-Request=1", consumes = "application/json")
     public synchronized WorkspaceView login(@RequestBody Login login, HttpServletRequest request) {
         String name = login.username() == null ? "" : login.username().strip();
-        Account account = accounts.get(name);
-        if (account == null) {
+        User user = accounts.get(name);
+        if (user == null) {
             throw error(HttpStatus.UNAUTHORIZED, "Check your username and password.");
         }
         Instant now = Instant.now();
-        if (account.lockedUntil.isAfter(now)) {
+        if (user.isLocked(now)) {
             throw error(HttpStatus.TOO_MANY_REQUESTS, "This account is locked. Try again in 15 minutes.");
         }
         if (login.password() == null || login.password().length() > 512
-                || !MessageDigest.isEqual(account.hash, hash(login.password(), account.salt))) {
-            if (++account.failures == 5) {
-                account.failures = 0;
-                account.lockedUntil = now.plus(15, ChronoUnit.MINUTES);
+                || !user.login(name, login.password())) {
+            if (user.recordFailedLogin(now)) {
                 throw error(HttpStatus.TOO_MANY_REQUESTS, "This account is locked for 15 minutes.");
             }
             throw error(HttpStatus.UNAUTHORIZED, "Check your username and password.");
         }
-        account.failures = 0;
+        user.resetFailedLogins();
         request.getSession();
         request.changeSessionId();
-        request.getSession().setAttribute(SESSION_USER, account.user.getUsername());
-        return view(account.user);
+        request.getSession().setAttribute(SESSION_USER, user.getUsername());
+        return view(user);
     }
 
     @DeleteMapping(value = "/session", headers = "X-Workspace-Request=1")
@@ -266,11 +260,11 @@ public class WorkspaceController {
 
     private User user(HttpServletRequest request) {
         HttpSession session = request.getSession(false);
-        Account account = session == null ? null : accounts.get(session.getAttribute(SESSION_USER));
-        if (account == null) {
+        User user = session == null ? null : accounts.get(session.getAttribute(SESSION_USER));
+        if (user == null) {
             throw error(HttpStatus.UNAUTHORIZED, "Sign in to continue.");
         }
-        return account.user;
+        return user;
     }
 
     private Manager manager(HttpServletRequest request) {
@@ -296,30 +290,5 @@ public class WorkspaceController {
 
     private ResponseStatusException error(HttpStatus status, String message) {
         return new ResponseStatusException(status, message);
-    }
-
-    private static byte[] hash(String password, byte[] salt) {
-        PBEKeySpec spec = new PBEKeySpec(password.toCharArray(), salt, 600_000, 256);
-        try {
-            return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded();
-        } catch (GeneralSecurityException exception) {
-            throw new IllegalStateException("Could not verify account password.", exception);
-        } finally {
-            spec.clearPassword();
-        }
-    }
-
-    private static class Account {
-        private final User user;
-        private final byte[] salt = new byte[16];
-        private final byte[] hash;
-        private int failures;
-        private Instant lockedUntil = Instant.EPOCH;
-
-        Account(User user, String password) {
-            this.user = user;
-            new SecureRandom().nextBytes(salt);
-            hash = hash(password, salt);
-        }
     }
 }
