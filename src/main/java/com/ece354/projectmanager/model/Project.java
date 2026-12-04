@@ -123,7 +123,7 @@ public class Project {
             if (t.isLate()) {
                 lateCount++;
                 if (!t.isLateAlertSent()){
-                    String msg = "Task #" + t.getTaskId() + " ('" + t.getDescription() + "') in project '" + name + "'is LATE (Due: " + t.getDueDate() + ").";
+                    String msg = "Task #" + t.getTaskId() + " ('" + t.getDescription() + "') in project '" + name + "' is LATE (Due: " + t.getDueDate() + ").";
                     if (manager != null) {
                         manager.addAlert(msg);
                     }
