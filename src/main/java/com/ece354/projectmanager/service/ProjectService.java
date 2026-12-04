@@ -38,24 +38,33 @@ public class ProjectService {
         }
     }
 
+    // Demo dates are relative to today so the demo looks the same whenever it is first run:
+    // one project in progress with a late task, and one upcoming project.
     private void loadDemoData() {
         TeamMember first = members.values().iterator().next();
         TeamMember second = members.values().stream().skip(1).findFirst().orElse(first);
-        Project fair = manager.createProject("Spring Fair",
-                "Plan the booths, volunteers, and food for the spring campus fair.",
-                "04-01-2027", "04-17-2027");
-        Task venue = manager.assignTaskToProject(fair, "Book the venue", "04-05-2027", List.of(first));
-        first.updateTask(venue, TaskStatus.COMPLETED);
-        manager.assignTaskToProject(fair, "Order food and drinks", "04-12-2027", List.of(second));
 
         Project website = manager.createProject("Website Redesign",
-                "Rebuild the company website with the new branding.", "11-01-2026", "12-15-2026");
+                "Rebuild the company website with the new branding.", daysFromToday(-21), daysFromToday(14));
         Task about = manager.assignTaskToProject(website, "Write content for the About page",
-                "11-22-2026", List.of(second));
+                daysFromToday(-7), List.of(second));
         second.updateTask(about, TaskStatus.COMPLETED);
         Task homepage = manager.assignTaskToProject(website, "Build the new homepage from the approved mockup",
-                "12-10-2026", List.of(first));
+                daysFromToday(-2), List.of(first));
         first.updateTask(homepage, TaskStatus.IN_PROGRESS);
+        manager.assignTaskToProject(website, "Test the new site on phones and tablets",
+                daysFromToday(10), List.of(second));
+
+        Project fair = manager.createProject("Campus Fair",
+                "Plan the booths, volunteers, and food for the campus fair.",
+                daysFromToday(7), daysFromToday(30));
+        Task venue = manager.assignTaskToProject(fair, "Book the venue", daysFromToday(12), List.of(first));
+        first.updateTask(venue, TaskStatus.IN_PROGRESS);
+        manager.assignTaskToProject(fair, "Order food and drinks", daysFromToday(25), List.of(second));
+    }
+
+    private static String daysFromToday(int days) {
+        return LocalDate.now().plusDays(days).format(MODEL_DATE);
     }
 
     public Manager getManager() {
