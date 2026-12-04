@@ -48,7 +48,7 @@ Projects and tasks are saved in `projectmanager-data/workspace.json`. The app ma
 .\mvnw.cmd test
 ```
 
-On macOS or Linux, use `./mvnw test`. The run should end with `BUILD SUCCESS` and 16 tests passing. The tests use their own data file under `target/`, so they don't change your saved projects.
+On macOS or Linux, use `./mvnw test`. The run should end with `BUILD SUCCESS` and 24 tests passing. The tests use their own data files under `target/` or a temporary folder, so they don't change your saved projects.
 
 You can also run them from the Testing panel in VS Code or IntelliJ. Each test's name starts with the requirement it checks (for example, "FR-5: finishing 1 of 4 tasks shows 25% done").
 
@@ -58,6 +58,8 @@ You can also run them from the Testing panel in VS Code or IntelliJ. Each test's
 | `src/test/java/.../model/TaskTest.java` | FR-2, FR-3, FR-4, FR-7 |
 | `src/test/java/.../model/TeamMemberTest.java` | FR-8 |
 | `src/test/java/.../controller/AccessControlTest.java` | FR-9 |
+| `src/test/java/.../model/UserTest.java` | NFR-3 |
+| `src/test/java/.../service/BackupTest.java` | NFR-5 |
 
 ## Functional requirements
 
@@ -78,8 +80,8 @@ You can also run them from the Testing panel in VS Code or IntelliJ. Each test's
 | NFR | Requirement | How the app addresses it |
 | --- | --- | --- |
 | NFR-2 | A member's update shows on the manager's screen within 3 seconds | The page checks for changes every 2 seconds and again when you switch back to the tab |
-| NFR-3 | Passwords are scrambled before saving, and 5 wrong tries lock the account for 15 minutes | Passwords are stored only as salted PBKDF2-SHA256 hashes (600,000 rounds). The 5th wrong password locks the account for 15 minutes. |
-| NFR-5 | Back up all data once a day | A dated copy of `workspace.json` is saved every day at 2 a.m. |
+| NFR-3 | Passwords are scrambled before saving, and 5 wrong tries lock the account for 15 minutes | Passwords are stored only as salted PBKDF2-SHA256 hashes (600,000 rounds). The 5th wrong password locks the account for 15 minutes. Tested in `UserTest`. |
+| NFR-5 | Back up all data once a day | A dated copy of `workspace.json` is saved every day at 2 a.m. Tested in `BackupTest`. |
 | NFR-7 | Members only see their own projects, and only the person and their manager see that person's workload | Members only get projects they have tasks in and only their own workload, and the server checks this too, not just the page |
 
 We did not measure NFR-1 (load time with 1,000 tasks), NFR-4 (5-person usability test), or NFR-6 (200 users at once).
